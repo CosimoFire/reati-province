@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delitti denunciati per provincia, 2025 – Radar QN</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,700&display=swap">
+<link rel="stylesheet" href="../assets/radar.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="../assets/radar.js"></script>
+<style>
+.ctl { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-top: 24px; align-items: flex-end; }
+.ctl label, .ctl__lab { display: block; font-size: 12px; color: var(--ink-2); margin-bottom: 4px; }
+.ctl select, .ctl button { font: 500 14px var(--sans); color: var(--ink); background: var(--tip-bg); border: 1px solid var(--rule); border-radius: 2px; height: 34px; padding: 0 10px; cursor: pointer; }
+.ctl select { width: 100%; }
+.ctl__sel { flex: 1 1 300px; min-width: 0; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: var(--on-dark); }
+.map path { stroke: var(--bg); stroke-width: .7; cursor: pointer; }
+.map path.is-sel { stroke: var(--ink); stroke-width: 1.8; }
+.scroll { max-height: 640px; overflow-y: auto; border-bottom: 1px solid var(--rule); position: relative; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; font-variant-numeric: tabular-nums; }
+th { position: sticky; top: 0; z-index: 2; background: var(--bg); font-weight: 600; color: var(--ink-2); text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--rule); vertical-align: bottom; }
+td { height: 26px; padding: 0 4px; border-bottom: 1px solid var(--rule); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-n { width: 34px; color: var(--ink-2); }
+.c-p { width: 138px; }
+.c-v { width: 78px; text-align: right; }
+.c-d { padding: 0 8px; }
+.plot { position: relative; height: 25px; overflow: visible; }
+.plot i { position: absolute; display: block; }
+.stem { left: 0; top: 12px; height: 1px; background: var(--rule); }
+.dot { top: 8px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--blue); }
+.avg { top: 0; bottom: -1px; width: 1.5px; margin-left: -.75px; background: var(--red); }
+.ticks { position: relative; height: 14px; font-weight: 400; }
+.ticks span { position: absolute; transform: translateX(-50%); }
+.ticks span:first-child { transform: none; }
+.ticks span:last-child { transform: translateX(-100%); }
+tr.is-sel td { background: color-mix(in srgb, var(--blue) 14%, transparent); }
+tbody tr { cursor: pointer; }
+.r-foot a, .r-note a { color: inherit; }
+@media (max-width: 559px) {
+  .c-n { width: 28px; }
+  .c-p { width: 108px; }
+  .c-v { width: 66px; }
+  .c-v.is-off { display: none; }
+}
+</style>
+</head>
+<body>
+<main class="radar">
+  <header>
+    <h1 class="r-title" id="title">Delitti denunciati, provincia per provincia</h1>
+    <p class="r-sub">Delitti denunciati dalle forze di polizia all'autorità giudiziaria nel 2025, per tipo di reato, in rapporto ai residenti al 1° gennaio 2025</p>
+  </header>
+
+  <div class="ctl">
+    <div class="ctl__sel"><label for="reato">Tipo di reato (<span id="nreati"></span> voci)</label><select id="reato"></select></div>
+    <div><span class="ctl__lab">Rapporto sui residenti</span><span class="seg" id="unit"><button data-v="100" aria-pressed="true">per 100</button><button data-v="100000" aria-pressed="false">per 100.000</button></span></div>
+  </div>
+
+  <div class="r-big"><span class="r-big__num" id="big-num"></span><span class="r-big__label" id="big-label"></span></div>
+
+  <figure class="r-chart" id="mappa">
+    <p class="r-chart__head" id="map-head"></p>
+    <p class="r-chart__sub" id="map-sub"></p>
+    <div class="r-key" id="key"></div>
+  </figure>
+
+  <figure class="r-chart" id="classifica">
+    <p class="r-chart__head" id="rank-head"></p>
+    <p class="r-chart__sub" id="rank-sub"></p>
+    <div class="ctl" style="margin:0 0 8px"><div><span class="ctl__lab">Ordina e disegna per</span><span class="seg" id="mis"><button data-v="n" aria-pressed="true">Numero di denunce</button><button data-v="r" aria-pressed="false">Per residenti</button></span></div></div>
+    <div class="r-key" style="margin:0 0 8px"><span><i class="sw" style="background:var(--blue);border-radius:50%"></i>Provincia</span><span><i class="sw" style="width:2px;background:var(--red)"></i><span id="avg-key"></span></span></div>
+    <div class="scroll" id="scroll" tabindex="0"><table>
+      <thead><tr><th class="c-n">#</th><th class="c-p">Provincia</th><th class="c-d"><div class="ticks" id="ticks"></div></th><th class="c-v" id="h-n">Denunce</th><th class="c-v" id="h-r"></th></tr></thead>
+      <tbody id="body"></tbody>
+    </table></div>
+  </figure>
+
+  <p class="r-note">Le voci comprendono totali e sottocategorie (per esempio i furti in abitazione sono parte dei furti): non vanno sommate. Il dato Italia include delitti non attribuiti a una provincia. In Sardegna i dati sui delitti seguono le quattro province dei confini 2001: i residenti sono ricalcolati sommando i comuni, e il rapporto può scostarsi dal tasso Istat fino allo 0,4%. Il numero di denunce non misura i reati commessi ma non denunciati.</p>
+  <p class="r-note">Dati Istat: <a href="https://esploradati.istat.it/databrowser/#/it/dw/categories/IT1,Z0840JUS,1.0/JUS_CRIMINAL" target="_blank" rel="noopener">delitti denunciati</a> (aggiornamento del 30 novembre 2026) e <a href="https://esploradati.istat.it/SDMXWS/rest/data/22_289/A..JAN.9.TOTAL.99?startPeriod=2025&amp;format=csv" target="_blank" rel="noopener">popolazione residente al 1° gennaio</a> (aggiornamento del 31 marzo 2026). <a href="../data/reati_province_2025.csv" download>Scarica i dati</a>.</p>
+
+  <footer class="r-foot"><span>Fonte: Istat</span><span>Elaborazione Radar – QN</span></footer>
+</main>
+
+<script>
+(function () {
+  var R = Radar, fmt = R.fmt;
+  var state = { t: "TOT", unit: 100, mis: "n", sel: null };
+  var host = document.getElementById("mappa");
+
+  Promise.all([R.loadCSV("../data/reati_province_2025.csv"), d3.json("../data/province.geojson")]).then(function (res) {
+    var rows = res[0].map(function (r) {
+      return { c: r.codice_area, a: r.area, t: r.codice_reato, reato: r.reato.charAt(0).toUpperCase() + r.reato.slice(1), n: R.num(r.denunce), pop: R.num(r.residenti_1gen2025) };
+    });
+    var byT = d3.group(rows, function (d) { return d.t; }), geo = res[1];
+    var types = Array.from(byT, function (e) { return { t: e[0], l: e[1][0].reato }; })
+      .sort(function (a, b) { return (b.t === "TOT") - (a.t === "TOT") || a.l.localeCompare(b.l, "it"); });
+    types[0].l = "Tutti i delitti (totale)";
+    d3.select("#nreati").text(types.length);
+    d3.select("#reato").selectAll("option").data(types).join("option").attr("value", function (d) { return d.t; }).text(function (d) { return d.l; });
+
+    // decimali: almeno tre cifre significative, anche per i reati rari
+    function fr(v) {
+      if (!v) return "0";
+      var d = Math.max(state.unit === 100 ? 2 : 1, 2 - Math.floor(Math.log10(v)));
+      return fmt(v, Math.min(d, 7));
+    }
+    function per(d) { return d.n / d.pop * state.unit; }
+    function unitTxt() { return "per " + fmt(state.unit, 0) + " residenti"; }
+
+    // titolo-notizia calcolato dai dati
+    var tot = byT.get("TOT").filter(function (d) { return d.c !== "IT"; });
+    var top = tot.slice().sort(function (a, b) { return b.n / b.pop - a.n / a.pop; })[0];
+    d3.select("#title").text(top.a + ", " + fmt(top.n / top.pop * 100, 0) + " denunce ogni 100 residenti: il rapporto più alto tra le province");
+
+    var tip = R.tooltip(host), W = 0, svg, paths;
+    R.dismissOutside(host, function () { tip.hide(); });
+
+    function current() {
+      var all = byT.get(state.t);
+      var it = all.find(function (d) { return d.c === "IT"; });
+      var p = all.filter(function (d) { return d.c !== "IT" && d.n != null; });
+      return { it: it, p: p, label: types.find(function (d) { return d.t === state.t; }).l, mean: d3.sum(p, function (d) { return d.n; }) / p.length };
+    }
+
+    function select(c, scroll) {
+      state.sel = c;
+      if (paths) { paths.classed("is-sel", function (f) { return f.properties.c === c; }); paths.filter(".is-sel").raise(); }
+      var tr = d3.selectAll("#body tr").classed("is-sel", function (d) { return d.c === c; }).filter(".is-sel").node();
+      if (tr && scroll) { var box = document.getElementById("scroll"); box.scrollTop = tr.offsetTop - box.clientHeight / 2; }
+    }
+
+    function drawMap() {
+      if (!W) return;
+      var cur = current(), byC = new Map(cur.p.map(function (d) { return [d.c, d]; }));
+      var pos = cur.p.map(per).filter(function (v) { return v > 0; }).sort(d3.ascending);
+      // cinque classi a quantili sui valori maggiori di zero; le soglie ripetute si fondono
+      var th = Array.from(new Set([0.2, 0.4, 0.6, 0.8].map(function (q) { return d3.quantileSorted(pos, q); })))
+        .filter(function (v) { return v > pos[0] && v <= pos[pos.length - 1]; });
+      var cols = [5, 4, 3, 2, 1].slice(-(th.length + 1)).map(function (i) { return "var(--blue-" + i + ")"; });
+      var scale = d3.scaleThreshold().domain(th).range(cols);
+      var H = Math.min(Math.round(W * 1.18), 720);
+      var proj = d3.geoIdentity().reflectY(true).fitSize([W, H], geo), path = d3.geoPath(proj);
+      if (!svg) svg = d3.select(host).insert("svg", "#key").attr("class", "map").attr("role", "img");
+      svg.attr("width", W).attr("height", H).attr("aria-label", cur.label + " " + unitTxt() + " nelle province italiane");
+      paths = svg.selectAll("path").data(geo.features, function (f) { return f.properties.c; }).join("path")
+        .attr("d", path)
+        .style("fill", function (f) { var d = byC.get(f.properties.c); return d && d.n > 0 ? scale(per(d)) : "var(--grey-5)"; })
+        .on("pointerenter pointermove pointerdown", function (e, f) {
+          var d = byC.get(f.properties.c); if (!d) return;
+          var xy = d3.pointer(e, host);
+          tip.show(R.tipHTML({ title: d.a, value: fr(per(d)), unit: unitTxt(), rows: [["Denunce", fmt(d.n, 0)], ["Residenti", fmt(d.pop, 0)], ["Italia", fr(per(cur.it))]] }), xy[0], xy[1]);
+          select(d.c, e.type === "pointerdown");
+        })
+        .on("pointerleave", function (e) { if (e.pointerType === "mouse") tip.hide(); });
+      var key = "";
+      if (cur.p.some(function (d) { return d.n === 0; })) key += '<span><i class="sw" style="background:var(--grey-5)"></i>Nessuna denuncia</span>';
+      if (pos.length) {
+        var b = [pos[0]].concat(th, [pos[pos.length - 1]]);
+        key += cols.map(function (c, i) { return '<span><i class="sw" style="background:' + c + '"></i>' + fr(b[i]) + (b[i] === b[i + 1] ? "" : " – " + fr(b[i + 1])) + "</span>"; }).join("");
+      }
+      d3.select("#key").html(key);
+      select(state.sel, false);
+      R.scheduleHeight();
+    }
+
+    function drawTable() {
+      var cur = current(), n = state.mis === "n";
+      var val = n ? function (d) { return d.n; } : per;
+      var avg = n ? cur.mean : per(cur.it);
+      var data = cur.p.slice().sort(function (a, b) { return val(b) - val(a) || a.a.localeCompare(b.a, "it"); });
+      data.forEach(function (d, i) { d.rank = i && val(d) === val(data[i - 1]) ? data[i - 1].rank : i + 1; });
+      var x = d3.scaleLinear().domain([0, d3.max(data, val) || 1]).nice(4).range([0, 100]);
+      var tf = function (v) { return n ? R.locale.format(v >= 10000 ? "~s" : ",~f")(v).replace("k", " mila") : (v ? fr(v) : "0"); };
+      d3.select("#ticks").html(x.ticks(2).map(function (v) { return '<span style="left:' + x(v) + '%">' + tf(v) + "</span>"; }).join(""));
+      d3.select("#body").selectAll("tr").data(data, function (d) { return d.c; }).join("tr").order()
+        .html(function (d) {
+          return '<td class="c-n">' + d.rank + '</td><td class="c-p" title="' + d.a + '">' + d.a + '</td><td class="c-d"><div class="plot" aria-hidden="true">' +
+            '<i class="stem" style="width:' + x(val(d)) + '%"></i><i class="avg" style="left:' + x(avg) + '%"></i><i class="dot" style="left:' + x(val(d)) + '%"></i></div></td>' +
+            '<td class="c-v' + (n ? "" : " is-off") + '">' + fmt(d.n, 0) + '</td><td class="c-v' + (n ? " is-off" : "") + '">' + fr(per(d)) + "</td>";
+        })
+        .on("click", function (e, d) { select(d.c, false); });
+      d3.select("#h-n").classed("is-off", !n);
+      d3.select("#h-r").classed("is-off", n).text("Per " + (state.unit === 100 ? "100" : "100 mila"));
+      d3.select("#rank-head").text(cur.label + ": la classifica delle province");
+      d3.select("#rank-sub").text((n ? "Numero di denunce" : "Denunce " + unitTxt()) + " nel 2025, in ordine decrescente");
+      d3.select("#avg-key").text(n ? "Media nazionale per provincia: " + fmt(avg, avg < 100 ? 1 : 0) + " denunce" : "Media nazionale: " + fr(avg) + " " + unitTxt());
+      document.getElementById("scroll").scrollTop = 0;
+      select(state.sel, false);
+      R.scheduleHeight();
+    }
+
+    function update() {
+      var cur = current();
+      d3.select("#big-num").text(fmt(cur.it.n, 0));
+      d3.select("#big-label").text((state.t === "TOT" ? "delitti denunciati" : "denunce per “" + cur.label.toLowerCase() + "”") + " in Italia nel 2025, " + fr(per(cur.it)) + " " + unitTxt());
+      d3.select("#map-head").text(cur.label + ": la mappa");
+      d3.select("#map-sub").text("Denunce " + unitTxt() + ". Tocca una provincia per i dettagli");
+      tip.hide(); drawMap(); drawTable();
+    }
+
+    d3.select("#reato").on("change", function () { state.t = this.value; update(); });
+    [["#unit", "unit"], ["#mis", "mis"]].forEach(function (s) {
+      d3.selectAll(s[0] + " button").on("click", function () {
+        var v = this.dataset.v; state[s[1]] = s[1] === "unit" ? +v : v;
+        d3.selectAll(s[0] + " button").attr("aria-pressed", function () { return this.dataset.v === v; });
+        update();
+      });
+    });
+    var q = new URLSearchParams(location.search).get("reato");
+    if (byT.has(q)) { state.t = q; document.getElementById("reato").value = q; }
+    update();
+    R.responsive(host, function (w) { W = w; drawMap(); });
+  }).catch(function (e) { R.fail(host, e); });
+})();
+</script>
+</body>
+</html>
